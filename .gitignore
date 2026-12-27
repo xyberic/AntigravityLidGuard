@@ -2,6 +2,9 @@
 *.exe
 *.pdb
 
+# Release staging outputs
+dist/
+
 # Runtime logs & temporary files
 guard.log
 guard.log.old

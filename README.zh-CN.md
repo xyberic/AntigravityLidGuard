@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.md)
 
-一个极轻量、零第三方依赖的 Windows 系统托盘守护程序。用于在 **插电且 Google Antigravity 后台运行** 时，防止 Windows 11 **Modern Standby（S0 低电量待机）** 在合盖或锁屏后冻结 Antigravity 远程遥控、或因网卡休眠导致 **Cisco AnyConnect / Cisco Secure Client** 等 VPN 自动断连；同时在合盖瞬间自动锁屏，并在合盖拔电时自动深度休眠以防装包发烫。
+一个极轻量、零第三方依赖的 Windows 系统托盘守护程序。用于在 **插电且 Google Antigravity 运行中** 时，防止 Windows 11 **Modern Standby（S0 低电量待机）** 在合盖或锁屏后冻结 Antigravity 远程遥控或中断网络连接；同时在合盖瞬间自动锁屏，并在合盖拔电时自动深度休眠以防装包发烫。
 
 ---
 
@@ -10,8 +10,8 @@
 
 在支持 **Modern Standby（S0）** 的现代 Windows 11 笔记本上，只要合盖或锁屏后显示器熄灭，系统就会立即进入 S0 低电量待机：
 
-- **Desktop Activity Moderator（DAM）** 会直接冻结传统桌面进程（包括 Antigravity），导致手机端远程遥控离线；
-- Wi-Fi / PCIe / USB 网卡会被压入低功耗状态或限流，导致 Cisco AnyConnect 等 VPN 客户端触发 DPD 超时断连。
+- **Desktop Activity Moderator（DAM）** 会直接冻结传统桌面进程（包括 Antigravity），导致远程遥控离线与后台任务中断；
+- Wi-Fi / PCIe / USB 网卡会被压入低功耗状态或限流，导致长连接断开。
 
 **AntigravityLidGuard** 直接调用 Windows 原生 Win32 API（`powrprof.dll`、`user32.dll`、`kernel32.dll`）实现动态管控：**全程无需管理员权限与 UAC 弹窗**，且**绝不修改电池（DC）模式下的任何电源策略**。
 
@@ -21,10 +21,73 @@
 
 | 当前场景 | 交流电（AC）策略 | 合盖 / 拔电行为 |
 | :--- | :--- | :--- |
-| **插着电 + Antigravity 运行中**（前台或后台驻留） | 自动切换当前电源方案的 AC 参数：合盖 `不采取任何操作`、锁屏灭屏 `从不`、关闭 PCIe ASPM 与 USB 选择性暂停，并持有 `ES_SYSTEM_REQUIRED` 系统唤醒锁 | 监听硬件合盖开关，合盖瞬间**毫秒级自动锁屏**（`LockWorkStation()`），电脑、Wi-Fi、VPN 与 Antigravity 保持在线 |
+| **插着电 + Antigravity 运行中**（前台或后台驻留） | 自动切换当前电源方案的 AC 参数：合盖 `不采取任何操作`、锁屏灭屏 `从不`、关闭 PCIe ASPM 与 USB 选择性暂停，并持有 `ES_SYSTEM_REQUIRED` 系统唤醒锁 | 监听硬件合盖开关，合盖瞬间**毫秒级自动锁屏**（`LockWorkStation()`），电脑、网络与 Antigravity 保持在线 |
 | **插着电 + Antigravity 已退出**（含 10 秒防重启抖动） | 自动恢复 `baseline.json` 中记录的默认 AC 参数并释放唤醒锁 | 恢复 Windows 正常合盖睡眠 |
 | **使用电池（DC）** | 立刻撤销保活并释放唤醒锁；电池（DC）电源策略全程一丝不动 | 遵循 Windows 原生电池睡眠规则 |
 | **合着盖子中途拔掉电源（AC → DC）** | 立刻退出保活并启动 **10 秒安全缓冲**（期间插回电源或掀盖自动取消） | 10 秒后自动进入 **深度休眠（Hibernate）**（装包 0 耗电、0 发烫），可在托盘菜单切换为「睡眠」或「关闭」 |
+
+---
+
+## 安装指南
+
+**环境要求**：Windows 10 / 11（64 位），无需额外安装运行库或 SDK。
+
+### 方式一：直接下载 Release 开箱即用（推荐）
+
+1. 前往 [Releases](https://github.com/xyberic/AntigravityLidGuard/releases/latest) 页面，下载 **`AntigravityLidGuard-v1.0.0-win-x64.zip`**。
+2. 解压到一个固定目录（例如 `C:\Tools\AntigravityLidGuard`）。
+   > 如需开启开机自启，请勿放在临时目录或随时会清理的 `下载` 目录。
+3. *（可选）* 核对安装包 SHA-256 校验值（与 Release 中的 `SHA256SUMS.txt` 对比）：
+   ```powershell
+   Get-FileHash .\AntigravityLidGuard-v1.0.0-win-x64.zip -Algorithm SHA256
+   ```
+4. 启动程序：
+   - 直接双击 **`AntigravityLidGuard.exe`**，或在 PowerShell 中运行：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\control-start.ps1
+     ```
+   - *（由于未购买商业代码签名证书，首次运行若触发 Windows SmartScreen 提示，点击「更多信息 → 仍要运行」即可；如需完全自编译，请看方式二。）*
+5. 开启开机自启（无需管理员权限）：
+   - 右键右下角托盘圆点（悬停显示 `agy守护`）→ 勾选 **开机自动启动**；或执行：
+     ```powershell
+     Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
+     ```
+
+### 方式二：从源码编译安装（零依赖）
+
+直接调用 Windows 内置的 `.NET Framework 4.x` 编译器（`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`），无需安装 Visual Studio 或 .NET SDK：
+
+```powershell
+git clone https://github.com/xyberic/AntigravityLidGuard.git
+cd AntigravityLidGuard
+
+# 1. 编译生成 AntigravityLidGuard.exe
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+# 2. 运行内置自检（验证状态机、休眠权限与 AC 电源读写）
+Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--test' -Wait
+Get-Content .\selftest.txt
+
+# 3. 开启开机自启并启动到系统托盘
+Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
+powershell -ExecutionPolicy Bypass -File .\control-start.ps1
+```
+
+### 快速验证是否生效
+
+1. 插上电源并打开 **Google Antigravity** → 托盘小圆点变为**绿色**。
+2. 合上笔记本盖子再重新打开 → 应直接进入 Windows **锁屏界面**，同时远程会话与网络保持在线。
+3. *（可选）* 右键托盘 → **查看运行日志**，可看到 `Open -> Closed` 与 `LockWorkStation() called (ok=True)` 记录。
+
+### 卸载方式
+
+运行内置卸载脚本即可停止进程、取消开机自启并恢复默认交流电源策略：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
+随后直接删除程序目录即可。
 
 ---
 
@@ -64,39 +127,7 @@ AntigravityLidGuard/
 
 ---
 
-## 环境要求与编译
-
-- **系统**：Windows 10 / 11（64 位）
-- **依赖**：无。直接调用 Windows 自带的 `.NET Framework 4.x` 编译器（`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`），无需安装 Visual Studio 或 .NET SDK。
-
-```powershell
-# 编译生成 AntigravityLidGuard.exe
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-
-# 运行内置自检（状态机、防抖、拔电取消、休眠权限及 AC 读写闭环）
-Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--test' -Wait
-Get-Content .\selftest.txt
-```
-
----
-
-## 使用方式
-
-### 启动、停止与自启
-
-```powershell
-# 后台启动并驻留系统托盘
-powershell -ExecutionPolicy Bypass -File .\control-start.ps1
-
-# 优雅关闭并还原默认插电电源策略
-powershell -ExecutionPolicy Bypass -File .\control-stop.ps1
-
-# 注册当前用户开机自启（无需管理员权限）
-Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
-
-# 一键卸载（停止进程、取消自启、还原 AC 电源策略）
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
-```
+## 托盘菜单与命令行参数
 
 ### 系统托盘说明
 

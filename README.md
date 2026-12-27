@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) | **English**
 
-A lightweight, zero-dependency Windows system tray daemon that keeps your laptop online when closing the lid on AC power while **Google Antigravity** is running — preventing Windows **Modern Standby (S0)** from freezing Antigravity Remote Control or dropping VPN connections (such as **Cisco AnyConnect / Cisco Secure Client**) — while automatically locking the screen on lid close and hibernating safely if unplugged while closed.
+A lightweight, zero-dependency Windows system tray daemon that keeps your laptop and network awake when closing the lid on AC power while **Google Antigravity** is running — preventing Windows **Modern Standby (S0)** from freezing Antigravity Remote Control or dropping network connections — while automatically locking the screen on lid close and hibernating safely if unplugged while closed.
 
 ---
 
@@ -10,21 +10,84 @@ A lightweight, zero-dependency Windows system tray daemon that keeps your laptop
 
 On Windows 11 laptops with **Modern Standby (S0 Low Power Idle)**, closing the lid or letting the lock screen turn off the display immediately puts the system into S0 standby:
 
-- **Desktop Activity Moderator (DAM)** freezes desktop applications (including Antigravity), cutting off mobile Remote Control.
-- Wi-Fi / PCIe / USB network adapters enter low-power sleep or get throttled, causing VPN clients (such as Cisco AnyConnect) to exceed Dead Peer Detection (DPD) timeouts and disconnect.
+- **Desktop Activity Moderator (DAM)** freezes desktop applications (including Antigravity), causing remote sessions and background tasks to go offline.
+- Wi-Fi / PCIe / USB network adapters enter low-power sleep or get throttled, interrupting long-lived connections.
 
-**AntigravityLidGuard** solves this dynamically with native Win32 APIs (`powrprof.dll`, `user32.dll`, `kernel32.dll`) — **no Administrator rights or UAC prompts required**, and **battery (DC) power settings are never modified**.
+**AntigravityLidGuard** manages this dynamically via native Win32 APIs (`powrprof.dll`, `user32.dll`, `kernel32.dll`) — **no Administrator rights or UAC prompts required**, and **battery (DC) power settings are never modified**.
 
 ---
 
 ## Behavior Overview
 
-| Condition | AC Power Settings Applied | When Closing the Lid |
+| Condition | AC Power Settings Applied | When Closing the Lid / Unplugging |
 | :--- | :--- | :--- |
-| **Plugged in (AC) + Antigravity running** (window open or minimized in background) | Automatically switches active AC scheme to Keep-Awake: Lid Action = `Do Nothing`, Console Lock Display Off = `Never`, PCIe ASPM = `Off`, USB Selective Suspend = `Disabled`, plus `ES_SYSTEM_REQUIRED` wake lock | Instantly locks the workstation (`LockWorkStation()`) via hardware lid-switch event while keeping CPU, Wi-Fi, VPN, and Antigravity active |
+| **Plugged in (AC) + Antigravity running** (window open or minimized in background) | Automatically switches active AC scheme to Keep-Awake: Lid Action = `Do Nothing`, Console Lock Display Off = `Never`, PCIe ASPM = `Off`, USB Selective Suspend = `Disabled`, plus `ES_SYSTEM_REQUIRED` wake lock | Instantly locks the workstation (`LockWorkStation()`) via hardware lid-switch event while keeping CPU, network, and Antigravity active |
 | **Plugged in (AC) + Antigravity exited** (10s debounce to survive restarts/updates) | Automatically restores baseline AC settings (`baseline.json`) and releases wake lock | Normal Windows sleep |
 | **On Battery (DC)** | Immediately restores baseline AC settings and releases wake lock; DC battery settings are untouched | Normal Windows battery sleep |
-| **Unplugged while lid is already closed (AC → DC)** | Immediately drops Keep-Awake and starts a 10-second grace timer (cancelled if replugged or lid opened) | Automatically triggers **Hibernate** (default, zero heat/drain in a backpack) or **Sleep**, configurable in tray menu |
+| **Unplugged while lid is already closed (AC → DC)** | Immediately drops Keep-Awake and starts a 10-second grace timer (cancelled if replugged or lid opened) | Automatically triggers **Hibernate** (default, zero heat/drain in a backpack) or **Sleep**, switchable in tray menu |
+
+---
+
+## Installation
+
+**Requirements**: Windows 10 / 11 (64-bit). No runtime or SDK installation needed.
+
+### Option 1: Download Prebuilt Release (Recommended)
+
+1. Go to the [Releases](https://github.com/xyberic/AntigravityLidGuard/releases/latest) page and download **`AntigravityLidGuard-v1.0.0-win-x64.zip`**.
+2. Extract the archive to a permanent folder of your choice (for example `C:\Tools\AntigravityLidGuard`).
+   > Avoid keeping it inside `Downloads` or temporary folders if you plan to enable startup on login.
+3. *(Optional)* Verify the file hash against `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\AntigravityLidGuard-v1.0.0-win-x64.zip -Algorithm SHA256
+   ```
+4. Launch the tray daemon:
+   - Double-click **`AntigravityLidGuard.exe`**, or run:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\control-start.ps1
+     ```
+   - *(If Windows Defender SmartScreen prompts on first launch because the binary is unsigned, click **More info → Run anyway**, or build it yourself using Option 2.)*
+5. Enable startup on Windows login (no admin required):
+   - Right-click the tray dot icon (`agy守护`) → check **开机自动启动** (Run at startup), or run:
+     ```powershell
+     Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
+     ```
+
+### Option 2: Build from Source (Zero External Dependencies)
+
+Compiles directly using the built-in Windows `.NET Framework 4.x` C# compiler (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`) — no Visual Studio or .NET SDK required.
+
+```powershell
+git clone https://github.com/xyberic/AntigravityLidGuard.git
+cd AntigravityLidGuard
+
+# Compile AntigravityLidGuard.exe
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+# Run built-in self-tests (state machines, privilege & AC power roundtrip checks)
+Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--test' -Wait
+Get-Content .\selftest.txt
+
+# Enable autostart and launch in system tray
+Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
+powershell -ExecutionPolicy Bypass -File .\control-start.ps1
+```
+
+### Quick Verification
+
+1. Plug in your charger and open **Google Antigravity** → the tray icon turns **green**.
+2. Close your laptop lid and open it again → Windows should immediately show the **Lock Screen**, while your remote session stays online.
+3. *(Optional)* Open `guard.log` from the tray menu to confirm `Open -> Closed -> LockWorkStation() called (ok=True)`.
+
+### Uninstall
+
+Run the included uninstall script to stop the daemon, remove the login autostart entry, and restore default AC power settings:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
+Then delete the folder.
 
 ---
 
@@ -64,41 +127,9 @@ AntigravityLidGuard/
 
 ---
 
-## Requirements & Build
+## System Tray & CLI Reference
 
-- **OS**: Windows 10 / 11 (x64)
-- **Dependencies**: None — compiles directly with the built-in Windows `.NET Framework 4.x` C# compiler (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`). No Visual Studio or .NET SDK needed.
-
-```powershell
-# Compile AntigravityLidGuard.exe
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-
-# Run built-in self-tests (state machines, privilege & AC power roundtrip checks)
-Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--test' -Wait
-Get-Content .\selftest.txt
-```
-
----
-
-## Usage
-
-### Start / Stop
-
-```powershell
-# Start detached in system tray
-powershell -ExecutionPolicy Bypass -File .\control-start.ps1
-
-# Graceful stop & restore default AC power settings
-powershell -ExecutionPolicy Bypass -File .\control-stop.ps1
-
-# Enable startup on Windows login (no admin required)
-Start-Process -FilePath .\AntigravityLidGuard.exe -ArgumentList '--install-autostart' -Wait
-
-# Full uninstall (stops daemon, removes autostart, restores AC baseline)
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
-```
-
-### System Tray Menu
+### Tray Icon & Menu
 
 Hovering over the tray dot displays `agy守护`:
 - **Green dot**: Keep-Awake + Lid Auto-Lock active (AC + Antigravity running)
