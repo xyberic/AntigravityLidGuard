@@ -6,11 +6,18 @@ namespace AntigravityLidGuard
     internal static class PowerGuids
     {
         // Power setting subgroups and settings
+        public static readonly Guid SubNone = new Guid("fea3413e-7e05-4911-9a71-700331f1c294");
+        public static readonly Guid ConnectivityInStandby = new Guid("f15576e8-98b7-4186-b944-eafa664402d9");
+
         public static readonly Guid SubButtons = new Guid("4f971e89-eebd-4455-a8de-9e59040e7347");
         public static readonly Guid LidAction = new Guid("5ca83367-6e45-459f-a27b-476b1d01c936");
 
         public static readonly Guid SubVideo = new Guid("7516b95f-f776-4464-8c53-06167f40cc99");
+        public static readonly Guid VideoIdle = new Guid("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e");
         public static readonly Guid VideoConLock = new Guid("8ec4b3a5-6868-48c2-be75-4f3044be88a7");
+
+        public static readonly Guid SubSleep = new Guid("238c9fa8-0aad-41ed-83f4-97be242c8f20");
+        public static readonly Guid StandbyIdle = new Guid("29f6c1db-86da-48c5-9fdb-f2b67b1f44da");
 
         public static readonly Guid SubPciExpress = new Guid("501a4d13-42af-4429-9fd1-a8218c268e20");
         public static readonly Guid PcieAspm = new Guid("ee12f906-d277-404b-b6da-e5fa1a576df5");
@@ -18,9 +25,13 @@ namespace AntigravityLidGuard
         public static readonly Guid SubUsb = new Guid("2a737441-1930-4402-8d77-b2bebba308a3");
         public static readonly Guid UsbSelectiveSuspend = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226");
 
+        public static readonly Guid SubWifi = new Guid("19cbb8fa-5279-450e-9fac-8a3d5fedd0c1");
+        public static readonly Guid WifiPowerSaving = new Guid("12bbebe6-58d6-4636-95bb-3217ef867c1a");
+
         // Hardware power event notifications
         public static readonly Guid LidSwitchStateChange = new Guid("ba3e0f4d-b817-4094-a2d1-d56379e6a0f3");
         public static readonly Guid AcDcPowerSource = new Guid("5d3e9a59-e9d5-4b00-a6bd-ff34ff516548");
+        public static readonly Guid ConsoleDisplayState = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
     }
 
     internal static class NativeMethods
@@ -138,6 +149,22 @@ namespace AntigravityLidGuard
             ref Guid subGroupGuid,
             ref Guid powerSettingGuid,
             uint acValueIndex);
+
+        [DllImport("powrprof.dll", SetLastError = true)]
+        public static extern uint PowerReadDCValueIndex(
+            IntPtr rootPowerKey,
+            ref Guid schemeGuid,
+            ref Guid subGroupGuid,
+            ref Guid powerSettingGuid,
+            out uint dcValueIndex);
+
+        [DllImport("powrprof.dll", SetLastError = true)]
+        public static extern uint PowerWriteDCValueIndex(
+            IntPtr rootPowerKey,
+            ref Guid schemeGuid,
+            ref Guid subGroupGuid,
+            ref Guid powerSettingGuid,
+            uint dcValueIndex);
 
         [DllImport("powrprof.dll", SetLastError = true)]
         public static extern uint PowerSetActiveScheme(IntPtr userRootPowerKey, ref Guid schemeGuid);

@@ -34,11 +34,56 @@ namespace AntigravityLidGuard
             Guid scheme;
             if (!TryGetActiveScheme(out scheme, out error)) return false;
 
-            // Only AC (plugged-in) indexes are modified; DC (battery) indexes remain untouched.
             if (!TryWriteAc(scheme, PowerGuids.SubButtons, PowerGuids.LidAction, target.LidActionAc, out error)) return false;
             if (!TryWriteAc(scheme, PowerGuids.SubVideo, PowerGuids.VideoConLock, target.VideoConLockAc, out error)) return false;
             if (!TryWriteAc(scheme, PowerGuids.SubPciExpress, PowerGuids.PcieAspm, target.PcieAspmAc, out error)) return false;
             if (!TryWriteAc(scheme, PowerGuids.SubUsb, PowerGuids.UsbSelectiveSuspend, target.UsbSelectiveSuspendAc, out error)) return false;
+
+            uint res = NativeMethods.PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+            if (res != 0)
+            {
+                error = "PowerSetActiveScheme failed with code " + res;
+                return false;
+            }
+
+            return true;
+        }
+
+        public bool TryReadActiveDcSettings(out DcPowerSettings settings, out string error)
+        {
+            settings = null;
+            error = null;
+            Guid scheme;
+            if (!TryGetActiveScheme(out scheme, out error)) return false;
+
+            uint lid, lockSec, videoIdle, standbyIdle, aspm, usb, conn, wifi;
+            if (!TryReadDc(scheme, PowerGuids.SubButtons, PowerGuids.LidAction, out lid, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubVideo, PowerGuids.VideoConLock, out lockSec, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubVideo, PowerGuids.VideoIdle, out videoIdle, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubSleep, PowerGuids.StandbyIdle, out standbyIdle, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubPciExpress, PowerGuids.PcieAspm, out aspm, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubUsb, PowerGuids.UsbSelectiveSuspend, out usb, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubNone, PowerGuids.ConnectivityInStandby, out conn, out error)) return false;
+            if (!TryReadDc(scheme, PowerGuids.SubWifi, PowerGuids.WifiPowerSaving, out wifi, out error)) return false;
+
+            settings = new DcPowerSettings(lid, lockSec, videoIdle, standbyIdle, aspm, usb, conn, wifi);
+            return true;
+        }
+
+        public bool TryApplyDcSettings(DcPowerSettings target, out string error)
+        {
+            error = null;
+            Guid scheme;
+            if (!TryGetActiveScheme(out scheme, out error)) return false;
+
+            if (!TryWriteDc(scheme, PowerGuids.SubButtons, PowerGuids.LidAction, target.LidActionDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubVideo, PowerGuids.VideoConLock, target.VideoConLockDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubVideo, PowerGuids.VideoIdle, target.VideoIdleDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubSleep, PowerGuids.StandbyIdle, target.StandbyIdleDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubPciExpress, PowerGuids.PcieAspm, target.PcieAspmDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubUsb, PowerGuids.UsbSelectiveSuspend, target.UsbSelectiveSuspendDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubNone, PowerGuids.ConnectivityInStandby, target.ConnectivityInStandbyDc, out error)) return false;
+            if (!TryWriteDc(scheme, PowerGuids.SubWifi, PowerGuids.WifiPowerSaving, target.WifiPowerSavingDc, out error)) return false;
 
             uint res = NativeMethods.PowerSetActiveScheme(IntPtr.Zero, ref scheme);
             if (res != 0)
@@ -147,7 +192,7 @@ namespace AntigravityLidGuard
                 wantHibernate = false;
             }
 
-            // Release any wake lock held by this process before suspending.
+            // Release wake lock right before suspending.
             SetSystemKeepAwake(false);
 
             bool ok = NativeMethods.SetSuspendState(wantHibernate, false, false);
@@ -158,7 +203,6 @@ namespace AntigravityLidGuard
             }
 
             int err = Marshal.GetLastWin32Error();
-            // Fall back to Sleep (including Modern Standby S0) if Hibernate fails.
             if (wantHibernate)
             {
                 Logger.Error("SetSuspendState(Hibernate) failed (Win32=" + err + "); falling back to Sleep.");
@@ -217,6 +261,30 @@ namespace AntigravityLidGuard
             if (res != 0)
             {
                 error = string.Format("PowerWriteACValueIndex({0}={1}) failed with code {2}", setting, value, res);
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryReadDc(Guid scheme, Guid subGroup, Guid setting, out uint value, out string error)
+        {
+            error = null;
+            uint res = NativeMethods.PowerReadDCValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, out value);
+            if (res != 0)
+            {
+                error = string.Format("PowerReadDCValueIndex({0}) failed with code {1}", setting, res);
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryWriteDc(Guid scheme, Guid subGroup, Guid setting, uint value, out string error)
+        {
+            error = null;
+            uint res = NativeMethods.PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, value);
+            if (res != 0)
+            {
+                error = string.Format("PowerWriteDCValueIndex({0}={1}) failed with code {2}", setting, value, res);
                 return false;
             }
             return true;

@@ -79,7 +79,7 @@ try {
         }
 
         $logLines.Add("[2/2] agy守护 已启动 (PID: $($startedProc.Id))。")
-        $logLines.Add('规则: 插电且 Antigravity 运行时自动保活 + 合盖自动锁屏；合盖拔电 10 秒后自动深度休眠。')
+        $logLines.Add('可在托盘图标右键「设置」中调整电池守护、延迟与合盖断电保护。')
         $exitCode = 0
     }
 } catch {

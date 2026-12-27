@@ -3,6 +3,18 @@
   "VideoConLockAc": 30,
   "PcieAspmAc": 2,
   "UsbSelectiveSuspendAc": 1,
+  "LidActionDc": 1,
+  "VideoConLockDc": 30,
+  "VideoIdleDc": 180,
+  "StandbyIdleDc": 180,
+  "PcieAspmDc": 2,
+  "UsbSelectiveSuspendDc": 1,
+  "ConnectivityInStandbyDc": 0,
+  "WifiPowerSavingDc": 2,
+  "AgyExitDelayEnabled": true,
+  "AgyExitDelaySeconds": 10,
   "UnplugLidAction": "Hibernate",
-  "UnplugLidDelaySeconds": 10
+  "UnplugDelayEnabled": true,
+  "UnplugLidDelaySeconds": 10,
+  "BatteryMode": "Off"
 }

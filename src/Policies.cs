@@ -3,25 +3,25 @@ using System;
 namespace AntigravityLidGuard
 {
     /// <summary>
-    /// Decides whether AC keep-awake settings should be active.
-    /// Plugged-in + Antigravity running activates immediately; unplugging deactivates immediately;
-    /// Antigravity exiting on AC waits through a debounce window to tolerate brief restarts/updates.
+    /// Decides whether keep-awake mode should be active based on power source, battery mode,
+    /// Antigravity running status, and configurable exit debounce.
     /// </summary>
     internal sealed class GuardStateMachine
     {
-        private readonly TimeSpan _exitDebounce;
         private DateTime? _antigravityMissingSinceUtc;
 
         public bool IsKeepAwakeActive { get; private set; }
 
-        public GuardStateMachine(TimeSpan exitDebounce)
+        public bool Evaluate(
+            bool isAcPower,
+            bool isAntigravityRunning,
+            BatteryKeepAwakeMode batteryMode,
+            bool exitDelayEnabled,
+            TimeSpan exitDelay,
+            DateTime utcNow)
         {
-            _exitDebounce = exitDebounce;
-        }
-
-        public bool Evaluate(bool isAcPower, bool isAntigravityRunning, DateTime utcNow)
-        {
-            if (!isAcPower)
+            bool powerEligible = isAcPower || (batteryMode != BatteryKeepAwakeMode.Off);
+            if (!powerEligible)
             {
                 _antigravityMissingSinceUtc = null;
                 IsKeepAwakeActive = false;
@@ -41,13 +41,20 @@ namespace AntigravityLidGuard
                 return false;
             }
 
+            if (!exitDelayEnabled || exitDelay <= TimeSpan.Zero)
+            {
+                _antigravityMissingSinceUtc = null;
+                IsKeepAwakeActive = false;
+                return false;
+            }
+
             if (!_antigravityMissingSinceUtc.HasValue)
             {
                 _antigravityMissingSinceUtc = utcNow;
                 return true;
             }
 
-            if ((utcNow - _antigravityMissingSinceUtc.Value) >= _exitDebounce)
+            if ((utcNow - _antigravityMissingSinceUtc.Value) >= exitDelay)
             {
                 _antigravityMissingSinceUtc = null;
                 IsKeepAwakeActive = false;
@@ -67,31 +74,38 @@ namespace AntigravityLidGuard
     }
 
     /// <summary>
-    /// Tracks AC -> DC unplug transitions while the laptop lid is closed, with a grace delay
-    /// so brief outlet swaps or opening the lid cancel cleanly without false suspends.
+    /// Tracks AC -> DC unplug transitions while the laptop lid is closed.
+    /// Supports both delayed grace mode and immediate (0s) mode, and yields cleanly when
+    /// battery keep-awake mode is enabled.
     /// </summary>
     internal sealed class UnplugWhileClosedPolicy
     {
-        private readonly TimeSpan _graceDelay;
         private bool _wasOnAc;
         private DateTime? _armedSinceUtc;
 
         public bool IsArmed { get { return _armedSinceUtc.HasValue; } }
 
-        public UnplugWhileClosedPolicy(bool initialAcPower, TimeSpan graceDelay)
+        public UnplugWhileClosedPolicy(bool initialAcPower)
         {
             _wasOnAc = initialAcPower;
-            _graceDelay = graceDelay;
         }
 
-        public UnplugTriggerResult Evaluate(bool isAcPower, int? lidState, UnplugLidAction action, DateTime utcNow)
+        public UnplugTriggerResult Evaluate(
+            bool isAcPower,
+            int? lidState,
+            UnplugLidAction action,
+            BatteryKeepAwakeMode batteryMode,
+            bool delayEnabled,
+            TimeSpan graceDelay,
+            DateTime utcNow)
         {
             bool previousAc = _wasOnAc;
             _wasOnAc = isAcPower;
 
             bool lidClosed = lidState.HasValue && lidState.Value == 0;
+            bool batteryAllowed = (batteryMode != BatteryKeepAwakeMode.Off);
 
-            if (action == UnplugLidAction.Off || isAcPower || !lidClosed)
+            if (action == UnplugLidAction.Off || batteryAllowed || isAcPower || !lidClosed)
             {
                 if (_armedSinceUtc.HasValue)
                 {
@@ -101,19 +115,22 @@ namespace AntigravityLidGuard
                 return UnplugTriggerResult.None;
             }
 
-            // Action enabled, on battery (!isAcPower), and lid is closed.
+            // Action enabled, battery keep-awake disabled, currently on battery, and lid is closed.
             if (!_armedSinceUtc.HasValue)
             {
-                // Arm strictly on an AC -> DC unplug transition (never on DC -> DC wake/resume).
                 if (previousAc)
                 {
+                    if (!delayEnabled || graceDelay <= TimeSpan.Zero)
+                    {
+                        return UnplugTriggerResult.FireSuspend;
+                    }
                     _armedSinceUtc = utcNow;
                     return UnplugTriggerResult.Armed;
                 }
                 return UnplugTriggerResult.None;
             }
 
-            if ((utcNow - _armedSinceUtc.Value) >= _graceDelay)
+            if (!delayEnabled || graceDelay <= TimeSpan.Zero || (utcNow - _armedSinceUtc.Value) >= graceDelay)
             {
                 _armedSinceUtc = null;
                 return UnplugTriggerResult.FireSuspend;
@@ -125,6 +142,80 @@ namespace AntigravityLidGuard
         public void Cancel()
         {
             _armedSinceUtc = null;
+        }
+    }
+
+    /// <summary>
+    /// Tracks the "once until next screen-on" battery keep-awake lifecycle.
+    /// Waits for a screen-off or lid-close event first (unless already dark/closed when armed),
+    /// then consumes and requests auto-disable on the next screen-on or lid-open event.
+    /// </summary>
+    internal sealed class OnceBatteryTracker
+    {
+        private bool _armed;
+        private bool _sawDarkOrClosed;
+
+        public bool IsArmed { get { return _armed; } }
+        public bool HasSeenDarkOrClosed { get { return _sawDarkOrClosed; } }
+
+        public void SyncMode(BatteryKeepAwakeMode mode, int? currentLidState, int? currentDisplayState)
+        {
+            if (mode != BatteryKeepAwakeMode.OnceUntilScreenOn)
+            {
+                _armed = false;
+                _sawDarkOrClosed = false;
+                return;
+            }
+
+            if (!_armed)
+            {
+                _armed = true;
+                bool alreadyClosed = currentLidState.HasValue && currentLidState.Value == 0;
+                bool alreadyOff = currentDisplayState.HasValue && currentDisplayState.Value == 0;
+                _sawDarkOrClosed = alreadyClosed || alreadyOff;
+            }
+        }
+
+        public bool OnLidTransition(int newLidState)
+        {
+            if (!_armed) return false;
+
+            if (newLidState == 0)
+            {
+                _sawDarkOrClosed = true;
+                return false;
+            }
+
+            if (newLidState == 1 && _sawDarkOrClosed)
+            {
+                _armed = false;
+                _sawDarkOrClosed = false;
+                return true;
+            }
+
+            return false;
+        }
+
+        public bool OnDisplayTransition(int newDisplayState, int? currentLidState)
+        {
+            if (!_armed) return false;
+
+            if (newDisplayState == 0)
+            {
+                _sawDarkOrClosed = true;
+                return false;
+            }
+
+            // Ignore transient display-on notifications while the physical lid is still closed.
+            bool lidPhysicallyClosed = currentLidState.HasValue && currentLidState.Value == 0;
+            if (newDisplayState == 1 && _sawDarkOrClosed && !lidPhysicallyClosed)
+            {
+                _armed = false;
+                _sawDarkOrClosed = false;
+                return true;
+            }
+
+            return false;
         }
     }
 }
