@@ -1,0 +1,12 @@
+# Compiled binaries & symbols
+*.exe
+*.pdb
+
+# Runtime logs & temporary files
+guard.log
+guard.log.old
+selftest.txt
+_start_worker.log
+_start_worker.rc
+_hta_start.log
+_hta_start.rc

@@ -1,0 +1,8 @@
+{
+  "LidActionAc": 1,
+  "VideoConLockAc": 30,
+  "PcieAspmAc": 2,
+  "UsbSelectiveSuspendAc": 1,
+  "UnplugLidAction": "Hibernate",
+  "UnplugLidDelaySeconds": 10
+}
