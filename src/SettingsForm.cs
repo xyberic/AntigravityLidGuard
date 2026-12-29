@@ -7,22 +7,29 @@ namespace LidGuard
 {
     internal sealed class SettingsForm : Form
     {
+        private readonly GroupBox _grpTargets;
         private readonly CheckedListBox _chkTargets;
         private readonly TextBox _txtCustomProcess;
         private readonly Button _btnAddCustom;
         private readonly Button _btnPickProcess;
         private readonly Button _btnRemoveCustom;
 
+        private readonly GroupBox _grpBattery;
         private readonly RadioButton _rdoBatteryOff;
         private readonly RadioButton _rdoBatteryOnce;
         private readonly RadioButton _rdoBatteryAlways;
 
+        private readonly GroupBox _grpDelay;
         private readonly CheckBox _chkAgyExitDelay;
         private readonly CheckBox _chkUnplugDelay;
 
+        private readonly GroupBox _grpUnplug;
         private readonly RadioButton _rdoUnplugHibernate;
         private readonly RadioButton _rdoUnplugSleep;
         private readonly RadioButton _rdoUnplugOff;
+
+        private readonly Button _btnOk;
+        private readonly Button _btnCancel;
 
         private readonly List<WatchTarget> _workingTargets;
 
@@ -80,152 +87,140 @@ namespace LidGuard
             MinimizeBox = false;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = SystemColors.Control;
             Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
-            ClientSize = new Size(432, 502);
             if (windowIcon != null) Icon = windowIcon;
 
             // 1. Monitored processes group
-            GroupBox grpTargets = new GroupBox
+            _grpTargets = new GroupBox
             {
                 Text = "守护进程",
-                Location = new Point(14, 12),
-                Size = new Size(404, 198)
+                BackColor = SystemColors.Control
             };
 
             _chkTargets = new CheckedListBox
             {
-                Location = new Point(14, 24),
-                Size = new Size(376, 124),
                 CheckOnClick = true,
                 IntegralHeight = false
             };
             _chkTargets.SelectedIndexChanged += (s, e) => SyncRemoveButtonState();
 
-            _txtCustomProcess = new TextBox
-            {
-                Location = new Point(14, 158),
-                Size = new Size(182, 24)
-            };
+            _txtCustomProcess = new TextBox();
             _txtCustomProcess.KeyDown += OnCustomTextKeyDown;
 
             _btnAddCustom = new Button
             {
                 Text = "添加",
-                Location = new Point(202, 157),
-                Size = new Size(56, 26)
+                UseVisualStyleBackColor = true
             };
             _btnAddCustom.Click += (s, e) => AddCustomProcess(_txtCustomProcess.Text);
 
             _btnPickProcess = new Button
             {
                 Text = "选择...",
-                Location = new Point(264, 157),
-                Size = new Size(64, 26)
+                UseVisualStyleBackColor = true
             };
             _btnPickProcess.Click += OnPickRunningProcess;
 
             _btnRemoveCustom = new Button
             {
                 Text = "移除",
-                Location = new Point(334, 157),
-                Size = new Size(56, 26),
+                UseVisualStyleBackColor = true,
                 Enabled = false
             };
             _btnRemoveCustom.Click += OnRemoveSelectedCustom;
 
-            grpTargets.Controls.Add(_chkTargets);
-            grpTargets.Controls.Add(_txtCustomProcess);
-            grpTargets.Controls.Add(_btnAddCustom);
-            grpTargets.Controls.Add(_btnPickProcess);
-            grpTargets.Controls.Add(_btnRemoveCustom);
+            _grpTargets.Controls.Add(_chkTargets);
+            _grpTargets.Controls.Add(_txtCustomProcess);
+            _grpTargets.Controls.Add(_btnAddCustom);
+            _grpTargets.Controls.Add(_btnPickProcess);
+            _grpTargets.Controls.Add(_btnRemoveCustom);
 
             // 2. Battery mode group
-            GroupBox grpBattery = new GroupBox
+            _grpBattery = new GroupBox
             {
-                Text = "仅电池时启用守护",
-                Location = new Point(14, 220),
-                Size = new Size(404, 62)
+                Text = "未插电（使用电池）时",
+                BackColor = SystemColors.Control
             };
 
             _rdoBatteryOff = new RadioButton
             {
-                Text = "关闭",
+                Text = "不守护",
                 AutoSize = true,
-                Location = new Point(16, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.BatteryMode == BatteryKeepAwakeMode.Off)
             };
             _rdoBatteryOnce = new RadioButton
             {
                 Text = "仅本次有效",
                 AutoSize = true,
-                Location = new Point(118, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.BatteryMode == BatteryKeepAwakeMode.OnceUntilScreenOn)
             };
             _rdoBatteryAlways = new RadioButton
             {
-                Text = "始终启用",
+                Text = "允许守护",
                 AutoSize = true,
-                Location = new Point(256, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.BatteryMode == BatteryKeepAwakeMode.Always)
             };
 
-            grpBattery.Controls.Add(_rdoBatteryOff);
-            grpBattery.Controls.Add(_rdoBatteryOnce);
-            grpBattery.Controls.Add(_rdoBatteryAlways);
+            _grpBattery.Controls.Add(_rdoBatteryOff);
+            _grpBattery.Controls.Add(_rdoBatteryOnce);
+            _grpBattery.Controls.Add(_rdoBatteryAlways);
 
             // 3. Delay settings group
-            GroupBox grpDelay = new GroupBox
+            _grpDelay = new GroupBox
             {
                 Text = "延迟设置",
-                Location = new Point(14, 292),
-                Size = new Size(404, 84)
+                BackColor = SystemColors.Control
             };
 
             _chkAgyExitDelay = new CheckBox
             {
                 Text = string.Format("守护进程退出后延迟 {0} 秒", config.AgyExitDelaySeconds),
                 AutoSize = true,
-                Location = new Point(16, 25),
+                BackColor = SystemColors.Control,
                 Checked = config.AgyExitDelayEnabled
             };
             _chkUnplugDelay = new CheckBox
             {
                 Text = string.Format("合盖断电后延迟 {0} 秒", config.UnplugDelaySeconds),
                 AutoSize = true,
-                Location = new Point(16, 53),
+                BackColor = SystemColors.Control,
                 Checked = config.UnplugDelayEnabled
             };
 
-            grpDelay.Controls.Add(_chkAgyExitDelay);
-            grpDelay.Controls.Add(_chkUnplugDelay);
+            _grpDelay.Controls.Add(_chkAgyExitDelay);
+            _grpDelay.Controls.Add(_chkUnplugDelay);
 
             // 4. Unplug-while-closed action group
-            GroupBox grpUnplug = new GroupBox
+            _grpUnplug = new GroupBox
             {
                 Text = "合盖断电保护",
-                Location = new Point(14, 386),
-                Size = new Size(404, 62)
+                BackColor = SystemColors.Control
             };
 
             _rdoUnplugHibernate = new RadioButton
             {
                 Text = "休眠",
                 AutoSize = true,
-                Location = new Point(16, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.UnplugAction == UnplugLidAction.Hibernate)
             };
             _rdoUnplugSleep = new RadioButton
             {
                 Text = "睡眠",
                 AutoSize = true,
-                Location = new Point(118, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.UnplugAction == UnplugLidAction.Sleep)
             };
             _rdoUnplugOff = new RadioButton
             {
                 Text = "关闭",
                 AutoSize = true,
-                Location = new Point(256, 28),
+                BackColor = SystemColors.Control,
                 Checked = (config.UnplugAction == UnplugLidAction.Off)
             };
 
@@ -233,43 +228,164 @@ namespace LidGuard
             _rdoUnplugSleep.CheckedChanged += (s, e) => SyncUnplugDelayEnabled();
             _rdoUnplugOff.CheckedChanged += (s, e) => SyncUnplugDelayEnabled();
 
-            grpUnplug.Controls.Add(_rdoUnplugHibernate);
-            grpUnplug.Controls.Add(_rdoUnplugSleep);
-            grpUnplug.Controls.Add(_rdoUnplugOff);
+            _grpUnplug.Controls.Add(_rdoUnplugHibernate);
+            _grpUnplug.Controls.Add(_rdoUnplugSleep);
+            _grpUnplug.Controls.Add(_rdoUnplugOff);
 
-            // Buttons
-            Button btnOk = new Button
+            // 5. Dialog buttons
+            _btnOk = new Button
             {
                 Text = "确定",
                 DialogResult = DialogResult.OK,
-                Location = new Point(252, 460),
-                Size = new Size(78, 28)
+                UseVisualStyleBackColor = true
             };
-            Button btnCancel = new Button
+            _btnCancel = new Button
             {
                 Text = "取消",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(340, 460),
-                Size = new Size(78, 28)
+                UseVisualStyleBackColor = true
             };
 
-            AcceptButton = btnOk;
-            CancelButton = btnCancel;
+            AcceptButton = _btnOk;
+            CancelButton = _btnCancel;
 
-            Controls.Add(grpTargets);
-            Controls.Add(grpBattery);
-            Controls.Add(grpDelay);
-            Controls.Add(grpUnplug);
-            Controls.Add(btnOk);
-            Controls.Add(btnCancel);
-
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ResumeLayout(false);
-            PerformLayout();
+            Controls.Add(_grpTargets);
+            Controls.Add(_grpBattery);
+            Controls.Add(_grpDelay);
+            Controls.Add(_grpUnplug);
+            Controls.Add(_btnOk);
+            Controls.Add(_btnCancel);
 
             PopulateTargetList();
             SyncUnplugDelayEnabled();
+            ApplyDpiLayout();
+
+            ResumeLayout(false);
+            PerformLayout();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ApplyDpiLayout();
+        }
+
+        /// <summary>
+        /// Computes exact flat coordinates using current DPI and measured PreferredSize so
+        /// controls never overlap, clip, or suffer nested-panel DWM transparency glitches.
+        /// </summary>
+        public void ApplyDpiLayout()
+        {
+            float scale = GetDpiScale();
+            int pad = ScalePx(14, scale);
+            int grpPadX = ScalePx(14, scale);
+            int grpTop = ScalePx(24, scale);
+            int grpBottom = ScalePx(14, scale);
+            int gapY = ScalePx(10, scale);
+            int gapX = ScalePx(8, scale);
+            int radioGapX = ScalePx(24, scale);
+
+            // Measure horizontal radio groups so groupWidth always fits all options comfortably.
+            Size rBatOff = _rdoBatteryOff.GetPreferredSize(Size.Empty);
+            Size rBatOnce = _rdoBatteryOnce.GetPreferredSize(Size.Empty);
+            Size rBatAlways = _rdoBatteryAlways.GetPreferredSize(Size.Empty);
+            int batteryRowW = rBatOff.Width + radioGapX + rBatOnce.Width + radioGapX + rBatAlways.Width;
+
+            Size rUnplugH = _rdoUnplugHibernate.GetPreferredSize(Size.Empty);
+            Size rUnplugS = _rdoUnplugSleep.GetPreferredSize(Size.Empty);
+            Size rUnplugO = _rdoUnplugOff.GetPreferredSize(Size.Empty);
+            int unplugRowW = rUnplugH.Width + radioGapX + rUnplugS.Width + radioGapX + rUnplugO.Width;
+
+            Size chk1 = _chkAgyExitDelay.GetPreferredSize(Size.Empty);
+            Size chk2 = _chkUnplugDelay.GetPreferredSize(Size.Empty);
+            int delayRowW = Math.Max(chk1.Width, chk2.Width);
+
+            int minInnerW = ScalePx(384, scale);
+            int innerW = Math.Max(minInnerW, Math.Max(Math.Max(batteryRowW, unplugRowW), delayRowW));
+            int groupW = innerW + grpPadX * 2;
+            int y = pad;
+
+            // Group 1: Monitored processes
+            int btnH = Math.Max(ScalePx(28, scale), _btnAddCustom.GetPreferredSize(Size.Empty).Height + ScalePx(4, scale));
+            int btnAddW = Math.Max(ScalePx(58, scale), _btnAddCustom.GetPreferredSize(Size.Empty).Width + ScalePx(14, scale));
+            int btnPickW = Math.Max(ScalePx(68, scale), _btnPickProcess.GetPreferredSize(Size.Empty).Width + ScalePx(14, scale));
+            int btnRemW = Math.Max(ScalePx(58, scale), _btnRemoveCustom.GetPreferredSize(Size.Empty).Width + ScalePx(14, scale));
+
+            int listH = ScalePx(136, scale);
+            _chkTargets.Bounds = new Rectangle(grpPadX, grpTop, innerW, listH);
+
+            int barY = _chkTargets.Bottom + ScalePx(10, scale);
+            int txtW = innerW - btnAddW - btnPickW - btnRemW - gapX * 3;
+            int txtH = _txtCustomProcess.PreferredHeight;
+            int txtY = barY + Math.Max(0, (btnH - txtH) / 2);
+
+            _txtCustomProcess.Bounds = new Rectangle(grpPadX, txtY, txtW, txtH);
+            _btnAddCustom.Bounds = new Rectangle(_txtCustomProcess.Right + gapX, barY, btnAddW, btnH);
+            _btnPickProcess.Bounds = new Rectangle(_btnAddCustom.Right + gapX, barY, btnPickW, btnH);
+            _btnRemoveCustom.Bounds = new Rectangle(_btnPickProcess.Right + gapX, barY, btnRemW, btnH);
+
+            _grpTargets.Bounds = new Rectangle(pad, y, groupW, _btnAddCustom.Bottom + grpBottom);
+            y = _grpTargets.Bottom + gapY;
+
+            // Group 2: Battery mode
+            int rx = grpPadX;
+            _rdoBatteryOff.Bounds = new Rectangle(rx, grpTop, rBatOff.Width, rBatOff.Height);
+            rx = _rdoBatteryOff.Right + radioGapX;
+            _rdoBatteryOnce.Bounds = new Rectangle(rx, grpTop, rBatOnce.Width, rBatOnce.Height);
+            rx = _rdoBatteryOnce.Right + radioGapX;
+            _rdoBatteryAlways.Bounds = new Rectangle(rx, grpTop, rBatAlways.Width, rBatAlways.Height);
+
+            int batRowH = Math.Max(rBatOff.Height, Math.Max(rBatOnce.Height, rBatAlways.Height));
+            _grpBattery.Bounds = new Rectangle(pad, y, groupW, grpTop + batRowH + grpBottom);
+            y = _grpBattery.Bottom + gapY;
+
+            // Group 3: Delay toggles
+            _chkAgyExitDelay.Bounds = new Rectangle(grpPadX, grpTop, chk1.Width, chk1.Height);
+            _chkUnplugDelay.Bounds = new Rectangle(grpPadX, _chkAgyExitDelay.Bottom + ScalePx(8, scale), chk2.Width, chk2.Height);
+            _grpDelay.Bounds = new Rectangle(pad, y, groupW, _chkUnplugDelay.Bottom + grpBottom);
+            y = _grpDelay.Bottom + gapY;
+
+            // Group 4: Unplug protection
+            int ux = grpPadX;
+            _rdoUnplugHibernate.Bounds = new Rectangle(ux, grpTop, rUnplugH.Width, rUnplugH.Height);
+            ux = _rdoUnplugHibernate.Right + radioGapX;
+            _rdoUnplugSleep.Bounds = new Rectangle(ux, grpTop, rUnplugS.Width, rUnplugS.Height);
+            ux = _rdoUnplugSleep.Right + radioGapX;
+            _rdoUnplugOff.Bounds = new Rectangle(ux, grpTop, rUnplugO.Width, rUnplugO.Height);
+
+            int unplugRowH = Math.Max(rUnplugH.Height, Math.Max(rUnplugS.Height, rUnplugO.Height));
+            _grpUnplug.Bounds = new Rectangle(pad, y, groupW, grpTop + unplugRowH + grpBottom);
+            y = _grpUnplug.Bottom + ScalePx(14, scale);
+
+            // Bottom buttons
+            int dlgBtnW = ScalePx(82, scale);
+            int dlgBtnH = Math.Max(ScalePx(30, scale), btnH);
+            _btnCancel.Bounds = new Rectangle(pad + groupW - dlgBtnW, y, dlgBtnW, dlgBtnH);
+            _btnOk.Bounds = new Rectangle(_btnCancel.Left - gapX - dlgBtnW, y, dlgBtnW, dlgBtnH);
+
+            ClientSize = new Size(pad * 2 + groupW, _btnOk.Bottom + pad);
+        }
+
+        private float GetDpiScale()
+        {
+            try
+            {
+                uint dpi = NativeMethods.GetDpiForSystem();
+                if (dpi >= 96) return dpi / 96.0f;
+            }
+            catch
+            {
+                // Fallback below
+            }
+            using (Graphics g = CreateGraphics())
+            {
+                return g.DpiX / 96.0f;
+            }
+        }
+
+        private static int ScalePx(int dp, float scale)
+        {
+            return (int)Math.Round(dp * scale);
         }
 
         private void PopulateTargetList()
@@ -356,6 +472,8 @@ namespace LidGuard
     {
         private readonly TextBox _txtFilter;
         private readonly ListBox _lstProcesses;
+        private readonly Button _btnOk;
+        private readonly Button _btnCancel;
         private readonly List<string> _allProcesses;
 
         public string SelectedProcessName { get; private set; }
@@ -372,55 +490,80 @@ namespace LidGuard
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = SystemColors.Control;
             Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
-            ClientSize = new Size(310, 340);
             if (windowIcon != null) Icon = windowIcon;
 
-            _txtFilter = new TextBox
-            {
-                Location = new Point(12, 12),
-                Size = new Size(286, 24)
-            };
+            _txtFilter = new TextBox();
             _txtFilter.TextChanged += (s, e) => RefreshList();
 
             _lstProcesses = new ListBox
             {
-                Location = new Point(12, 44),
-                Size = new Size(286, 246),
                 IntegralHeight = false
             };
             _lstProcesses.DoubleClick += (s, e) => ConfirmSelection();
 
-            Button btnOk = new Button
+            _btnOk = new Button
             {
                 Text = "添加",
-                Location = new Point(142, 300),
-                Size = new Size(74, 28)
+                UseVisualStyleBackColor = true
             };
-            btnOk.Click += (s, e) => ConfirmSelection();
+            _btnOk.Click += (s, e) => ConfirmSelection();
 
-            Button btnCancel = new Button
+            _btnCancel = new Button
             {
                 Text = "取消",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(224, 300),
-                Size = new Size(74, 28)
+                UseVisualStyleBackColor = true
             };
 
-            AcceptButton = btnOk;
-            CancelButton = btnCancel;
+            AcceptButton = _btnOk;
+            CancelButton = _btnCancel;
 
             Controls.Add(_txtFilter);
             Controls.Add(_lstProcesses);
-            Controls.Add(btnOk);
-            Controls.Add(btnCancel);
+            Controls.Add(_btnOk);
+            Controls.Add(_btnCancel);
 
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            ApplyDpiLayout();
             ResumeLayout(false);
             PerformLayout();
 
             RefreshList();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ApplyDpiLayout();
+        }
+
+        private void ApplyDpiLayout()
+        {
+            float scale = 1.0f;
+            try
+            {
+                uint dpi = NativeMethods.GetDpiForSystem();
+                if (dpi >= 96) scale = dpi / 96.0f;
+            }
+            catch { }
+
+            int pad = (int)Math.Round(12 * scale);
+            int gap = (int)Math.Round(8 * scale);
+            int innerW = (int)Math.Round(300 * scale);
+            int listH = (int)Math.Round(240 * scale);
+            int btnW = (int)Math.Round(76 * scale);
+            int btnH = (int)Math.Round(28 * scale);
+
+            _txtFilter.Bounds = new Rectangle(pad, pad, innerW, _txtFilter.PreferredHeight);
+            _lstProcesses.Bounds = new Rectangle(pad, _txtFilter.Bottom + gap, innerW, listH);
+
+            int btnY = _lstProcesses.Bottom + (int)Math.Round(10 * scale);
+            _btnCancel.Bounds = new Rectangle(pad + innerW - btnW, btnY, btnW, btnH);
+            _btnOk.Bounds = new Rectangle(_btnCancel.Left - gap - btnW, btnY, btnW, btnH);
+
+            ClientSize = new Size(pad * 2 + innerW, _btnOk.Bottom + pad);
         }
 
         private void RefreshList()

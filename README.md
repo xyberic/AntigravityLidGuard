@@ -37,9 +37,9 @@ You can also **add any custom process** by typing its name (e.g. `ToDesk.exe`) o
 | :--- | :--- | :--- |
 | **AC power + any monitored process running** | Switches active AC scheme to Guard mode (`LidAction=0`, `VideoConLock=0`, `ASPM=0`, `UsbSuspend=0`) and holds `ES_SYSTEM_REQUIRED` | Instantly locks the workstation (`LockWorkStation()`) on physical lid close while keeping CPU, network, and monitored apps active |
 | **AC power + no monitored process running** | Restores baseline AC settings from `baseline.json` (with optional 10s delay) | Normal Windows sleep |
-| **Battery (DC) — Battery mode `Off` (default)** | Immediately restores baseline AC settings; DC settings are untouched | Normal Windows battery sleep; if unplugged while lid is closed, triggers configured action (`Hibernate` / `Sleep` / `Off`, with optional 10s delay) |
-| **Battery (DC) — Battery mode `Once`** | Keeps DC settings awake for the current cycle; automatically resets to `Off` and restores DC baseline on the next screen-on / lid-open | Locks on lid close and stays awake on battery until the next time the screen wakes or lid opens |
-| **Battery (DC) — Battery mode `Always`** | Applies Guard mode to DC settings while monitored processes run; restores DC baseline when they exit or daemon stops | Locks on lid close and stays awake on battery |
+| **On battery — `Do not guard` (default)** | Immediately restores baseline AC settings; DC settings are untouched | Normal Windows battery sleep; if unplugged while lid is closed, triggers configured action (`Hibernate` / `Sleep` / `Off`, with optional 10s delay) |
+| **On battery — `Once`** | Keeps DC settings awake for the current cycle; automatically resets to `Do not guard` and restores DC baseline on the next screen-on / lid-open | Locks on lid close and stays awake on battery until the next time the screen wakes or lid opens |
+| **On battery — `Allow guard`** | Applies Guard mode on battery as well while monitored processes run; restores DC baseline when they exit or daemon stops | Locks on lid close and stays awake on battery |
 
 ---
 
@@ -136,7 +136,7 @@ Right-click menu (double-click icon to open Settings directly):
 - **Status line**: live mode, power source, active matched app(s), lid state
 - **设置... (Settings)**:
   - **Monitored processes**: check/uncheck built-in presets, type custom `.exe` names, or pick from running processes
-  - **Battery guard**: `Off` / `Once` (auto-disables on next screen-on or lid-open) / `Always`
+  - **When on battery**: `Do not guard` / `Once` (auto-disables on next screen-on or lid-open) / `Allow guard`
   - **Delay toggles (independent)**: toggle 10s delay after monitored processes exit; toggle 10s delay after unplugging while lid is closed
   - **Unplug-while-closed protection**: `Hibernate` / `Sleep` / `Off`
 - **开机自动启动 (Run at startup)**
