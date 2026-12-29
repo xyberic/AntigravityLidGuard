@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     internal sealed class PowerEventWindow : NativeWindow, IDisposable
     {
@@ -25,7 +25,7 @@ namespace AntigravityLidGuard
         public PowerEventWindow()
         {
             CreateParams cp = new CreateParams();
-            cp.Caption = "AntigravityLidGuardEventWindow";
+            cp.Caption = "LidGuardEventWindow";
             CreateHandle(cp);
 
             Guid lidGuid = PowerGuids.LidSwitchStateChange;

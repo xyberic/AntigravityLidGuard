@@ -7,20 +7,20 @@ if (-not (Test-Path -LiteralPath $csc)) {
     throw "csc.exe not found at $csc"
 }
 
-$exe = Join-Path $root 'AntigravityLidGuard.exe'
+$exe = Join-Path $root 'LidGuard.exe'
 $srcFiles = @(Get-ChildItem -Path (Join-Path $root 'src') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
 if ($srcFiles.Count -eq 0) {
     throw "No C# source files found under $(Join-Path $root 'src')"
 }
 
 # Stop running instance gracefully before overwriting executable
-$running = @(Get-Process -Name 'AntigravityLidGuard' -ErrorAction SilentlyContinue)
+$running = @(Get-Process -Name 'LidGuard' -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
     if (Test-Path -LiteralPath $exe) {
         Start-Process -FilePath $exe -ArgumentList '--stop' -Wait -ErrorAction SilentlyContinue | Out-Null
         Start-Sleep -Milliseconds 300
     }
-    Get-Process -Name 'AntigravityLidGuard' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'LidGuard' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 200
 }
 
@@ -32,6 +32,7 @@ $compileArgs = @(
     '/warn:4',
     '/r:System.dll',
     '/r:System.Drawing.dll',
+    '/r:System.Management.dll',
     '/r:System.Windows.Forms.dll',
     "/out:$exe"
 ) + $srcFiles

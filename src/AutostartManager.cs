@@ -1,12 +1,13 @@
 using System;
 using Microsoft.Win32;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     internal static class AutostartManager
     {
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ValueName = "AntigravityLidGuard";
+        private const string ValueName = "LidGuard";
+        private const string LegacyValueName = "AntigravityLidGuard";
 
         public static bool IsEnabled()
         {
@@ -23,6 +24,12 @@ namespace AntigravityLidGuard
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
             {
                 if (key == null) throw new InvalidOperationException("Unable to open HKCU Run key.");
+
+                if (key.GetValue(LegacyValueName) != null)
+                {
+                    key.DeleteValue(LegacyValueName, false);
+                }
+
                 if (enable)
                 {
                     key.SetValue(ValueName, "\"" + exePath + "\"", RegistryValueKind.String);

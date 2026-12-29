@@ -16,5 +16,7 @@
   "UnplugLidAction": "Hibernate",
   "UnplugDelayEnabled": true,
   "UnplugLidDelaySeconds": 10,
-  "BatteryMode": "Off"
+  "BatteryMode": "Off",
+  "EnabledPresets": ["antigravity"],
+  "CustomTargets": []
 }

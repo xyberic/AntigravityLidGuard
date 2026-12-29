@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     internal enum UnplugLidAction
     {
@@ -17,6 +18,130 @@ namespace AntigravityLidGuard
         Off = 0,
         OnceUntilScreenOn = 1,
         Always = 2
+    }
+
+    internal sealed class WatchTarget
+    {
+        public string Id { get; private set; }
+        public string DisplayName { get; private set; }
+        public string[] ProcessNames { get; private set; }
+        public string[] CmdKeywords { get; private set; }
+        public bool IsBuiltin { get; private set; }
+        public bool Enabled { get; set; }
+
+        public WatchTarget(
+            string id,
+            string displayName,
+            string[] processNames,
+            string[] cmdKeywords,
+            bool isBuiltin,
+            bool enabled)
+        {
+            Id = id;
+            DisplayName = displayName;
+            ProcessNames = processNames ?? new string[0];
+            CmdKeywords = cmdKeywords ?? new string[0];
+            IsBuiltin = isBuiltin;
+            Enabled = enabled;
+        }
+
+        public static string NormalizeProcessName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string trimmed = raw.Trim().Trim('"', '\'');
+            try
+            {
+                if (trimmed.IndexOf('\\') >= 0 || trimmed.IndexOf('/') >= 0)
+                {
+                    trimmed = Path.GetFileName(trimmed);
+                }
+            }
+            catch
+            {
+                // Keep trimmed raw string if invalid path characters exist.
+            }
+
+            if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = trimmed.Substring(0, trimmed.Length - 4);
+            }
+            return trimmed.Trim();
+        }
+
+        public static WatchTarget CreateCustom(string rawName, bool enabled)
+        {
+            string normalized = NormalizeProcessName(rawName);
+            return new WatchTarget(
+                "custom:" + normalized.ToLowerInvariant(),
+                normalized,
+                new[] { normalized.ToLowerInvariant() },
+                new string[0],
+                false,
+                enabled);
+        }
+
+        public static List<WatchTarget> CreateDefaultPresets()
+        {
+            return new List<WatchTarget>
+            {
+                new WatchTarget(
+                    "antigravity",
+                    "Antigravity",
+                    new[] { "antigravity", "antigravity ide" },
+                    new string[0],
+                    true,
+                    true),
+                new WatchTarget(
+                    "workbuddy",
+                    "WorkBuddy",
+                    new[] { "workbuddy" },
+                    new string[0],
+                    true,
+                    false),
+                new WatchTarget(
+                    "opencode",
+                    "OpenCode",
+                    new[] { "opencode", "opencode-cli" },
+                    new[] { "opencode" },
+                    true,
+                    false),
+                new WatchTarget(
+                    "claude-code",
+                    "Claude Code",
+                    new[] { "claude" },
+                    new[] { "@anthropic-ai/claude-code", "claude-code", "claude.js", "claude.mjs", "claude.cjs" },
+                    true,
+                    false),
+                new WatchTarget(
+                    "uuremote",
+                    "UU远程",
+                    new[] { "gameviewer", "gameviewerserver", "uuremote" },
+                    new string[0],
+                    true,
+                    false),
+                new WatchTarget(
+                    "codex",
+                    "Codex",
+                    new[] { "codex" },
+                    new[] { "@openai/codex", "codex.js", "codex.mjs", "codex.cjs", "codex-cli" },
+                    true,
+                    false)
+            };
+        }
+
+        public WatchTarget Clone()
+        {
+            string[] pn = new string[ProcessNames.Length];
+            Array.Copy(ProcessNames, pn, ProcessNames.Length);
+            string[] kw = new string[CmdKeywords.Length];
+            Array.Copy(CmdKeywords, kw, CmdKeywords.Length);
+            return new WatchTarget(Id, DisplayName, pn, kw, IsBuiltin, Enabled);
+        }
+
+        public override string ToString()
+        {
+            return IsBuiltin ? DisplayName : (DisplayName + " (.exe)");
+        }
     }
 
     internal sealed class AcPowerSettings
@@ -98,6 +223,7 @@ namespace AntigravityLidGuard
         public int UnplugDelaySeconds { get; private set; }
 
         public BatteryKeepAwakeMode BatteryMode { get; set; }
+        public List<WatchTarget> Targets { get; set; }
         public string ConfigPath { get; private set; }
 
         public GuardConfig(
@@ -109,6 +235,7 @@ namespace AntigravityLidGuard
             bool unplugDelayEnabled,
             int unplugDelaySeconds,
             BatteryKeepAwakeMode batteryMode,
+            List<WatchTarget> targets,
             string configPath)
         {
             BaselineAc = baselineAc;
@@ -119,6 +246,7 @@ namespace AntigravityLidGuard
             UnplugDelayEnabled = unplugDelayEnabled;
             UnplugDelaySeconds = unplugDelaySeconds;
             BatteryMode = batteryMode;
+            Targets = targets ?? WatchTarget.CreateDefaultPresets();
             ConfigPath = configPath;
         }
 
@@ -132,6 +260,7 @@ namespace AntigravityLidGuard
             bool unplugDelayEnabled = true;
             int unplugDelaySec = 10;
             BatteryKeepAwakeMode batteryMode = BatteryKeepAwakeMode.Off;
+            List<WatchTarget> targets = WatchTarget.CreateDefaultPresets();
 
             try
             {
@@ -182,6 +311,27 @@ namespace AntigravityLidGuard
                     {
                         batteryMode = parsedBattery;
                     }
+
+                    List<string> enabledPresets = ReadJsonStringArray(json, "EnabledPresets");
+                    if (enabledPresets != null)
+                    {
+                        HashSet<string> enabledSet = new HashSet<string>(enabledPresets, StringComparer.OrdinalIgnoreCase);
+                        foreach (WatchTarget preset in targets)
+                        {
+                            preset.Enabled = enabledSet.Contains(preset.Id);
+                        }
+                    }
+
+                    List<WatchTarget> customTargets = ReadCustomTargets(json);
+                    HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (WatchTarget t in targets) seenIds.Add(t.Id);
+                    foreach (WatchTarget ct in customTargets)
+                    {
+                        if (!string.IsNullOrEmpty(ct.DisplayName) && seenIds.Add(ct.Id))
+                        {
+                            targets.Add(ct);
+                        }
+                    }
                 }
             }
             catch
@@ -198,11 +348,26 @@ namespace AntigravityLidGuard
                 unplugDelayEnabled,
                 unplugDelaySec,
                 batteryMode,
+                targets,
                 path);
         }
 
         public void Save()
         {
+            List<string> enabledPresetIds = new List<string>();
+            List<WatchTarget> customList = new List<WatchTarget>();
+            foreach (WatchTarget t in Targets)
+            {
+                if (t.IsBuiltin)
+                {
+                    if (t.Enabled) enabledPresetIds.Add(t.Id);
+                }
+                else
+                {
+                    customList.Add(t);
+                }
+            }
+
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("{");
             sb.AppendFormat("  \"LidActionAc\": {0},\r\n", BaselineAc.LidActionAc);
@@ -222,9 +387,46 @@ namespace AntigravityLidGuard
             sb.AppendFormat("  \"UnplugLidAction\": \"{0}\",\r\n", UnplugAction.ToString());
             sb.AppendFormat("  \"UnplugDelayEnabled\": {0},\r\n", UnplugDelayEnabled ? "true" : "false");
             sb.AppendFormat("  \"UnplugLidDelaySeconds\": {0},\r\n", UnplugDelaySeconds);
-            sb.AppendFormat("  \"BatteryMode\": \"{0}\"\r\n", BatteryMode.ToString());
+            sb.AppendFormat("  \"BatteryMode\": \"{0}\",\r\n", BatteryMode.ToString());
+
+            sb.Append("  \"EnabledPresets\": [");
+            for (int i = 0; i < enabledPresetIds.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append("\"").Append(EscapeJson(enabledPresetIds[i])).Append("\"");
+            }
+            sb.AppendLine("],");
+
+            sb.Append("  \"CustomTargets\": [");
+            if (customList.Count > 0)
+            {
+                sb.AppendLine();
+                for (int i = 0; i < customList.Count; i++)
+                {
+                    WatchTarget ct = customList[i];
+                    sb.AppendFormat("    {{ \"Name\": \"{0}\", \"Enabled\": {1} }}{2}\r\n",
+                        EscapeJson(ct.DisplayName),
+                        ct.Enabled ? "true" : "false",
+                        (i < customList.Count - 1) ? "," : "");
+                }
+                sb.Append("  ");
+            }
+            sb.AppendLine("]");
             sb.AppendLine("}");
+
             File.WriteAllText(ConfigPath, sb.ToString(), Encoding.UTF8);
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        }
+
+        private static string UnescapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            return s.Replace("\\\"", "\"").Replace("\\\\", "\\");
         }
 
         private static uint ReadJsonUInt(string json, string key, uint fallback)
@@ -252,6 +454,43 @@ namespace AntigravityLidGuard
         {
             Match m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]+)\"");
             return m.Success ? m.Groups[1].Value : fallback;
+        }
+
+        private static List<string> ReadJsonStringArray(string json, string key)
+        {
+            Match m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
+            if (!m.Success) return null;
+
+            List<string> items = new List<string>();
+            MatchCollection strMatches = Regex.Matches(m.Groups[1].Value, "\"((?:\\\\.|[^\"\\\\])*)\"");
+            foreach (Match sm in strMatches)
+            {
+                items.Add(UnescapeJson(sm.Groups[1].Value));
+            }
+            return items;
+        }
+
+        private static List<WatchTarget> ReadCustomTargets(string json)
+        {
+            List<WatchTarget> list = new List<WatchTarget>();
+            Match m = Regex.Match(json, "\"CustomTargets\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
+            if (!m.Success) return list;
+
+            MatchCollection objMatches = Regex.Matches(m.Groups[1].Value, "\\{(.*?)\\}", RegexOptions.Singleline);
+            foreach (Match om in objMatches)
+            {
+                string body = om.Groups[1].Value;
+                Match nm = Regex.Match(body, "\"Name\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+                if (!nm.Success) continue;
+                string name = UnescapeJson(nm.Groups[1].Value);
+                bool enabled = ReadJsonBool(body, "Enabled", true);
+                WatchTarget ct = WatchTarget.CreateCustom(name, enabled);
+                if (!string.IsNullOrEmpty(ct.DisplayName))
+                {
+                    list.Add(ct);
+                }
+            }
+            return list;
         }
     }
 }

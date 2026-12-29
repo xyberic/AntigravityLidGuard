@@ -1,6 +1,6 @@
 using System;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     /// <summary>
     /// Decides whether keep-awake mode should be active based on power source, battery mode,

@@ -13,7 +13,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = $utf8
 
 $root = $PSScriptRoot
-$exe = Join-Path $root 'AntigravityLidGuard.exe'
+$exe = Join-Path $root 'LidGuard.exe'
 $workerLog = Join-Path $root '_start_worker.log'
 $workerRc = Join-Path $root '_start_worker.rc'
 
@@ -52,21 +52,21 @@ $logLines = New-Object System.Collections.Generic.List[string]
 
 try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-        throw "未找到 agy守护 程序: $exe"
+        throw "未找到 LidGuard 程序: $exe"
     }
 
-    $existing = @(Get-Process -Name 'AntigravityLidGuard' -ErrorAction SilentlyContinue)
+    $existing = @(Get-Process -Name 'LidGuard' -ErrorAction SilentlyContinue)
     if ($existing.Count -gt 0) {
-        $logLines.Add("agy守护 已在运行中 (PID: $($existing[0].Id))。")
+        $logLines.Add("LidGuard 已在运行中 (PID: $($existing[0].Id))。")
         $exitCode = 0
     } else {
-        $logLines.Add('[1/2] 正在启动 agy守护 托盘程序...')
+        $logLines.Add('[1/2] 正在启动 LidGuard 托盘程序...')
         Start-Process -FilePath $exe -WorkingDirectory $root | Out-Null
 
         $timer = [Diagnostics.Stopwatch]::StartNew()
         $startedProc = $null
         while ($timer.Elapsed.TotalSeconds -lt 6) {
-            $procs = @(Get-Process -Name 'AntigravityLidGuard' -ErrorAction SilentlyContinue)
+            $procs = @(Get-Process -Name 'LidGuard' -ErrorAction SilentlyContinue)
             if ($procs.Count -gt 0) {
                 $startedProc = $procs[0]
                 break
@@ -75,11 +75,11 @@ try {
         }
 
         if ($null -eq $startedProc) {
-            throw 'agy守护 在 6 秒内未启动成功。'
+            throw 'LidGuard 在 6 秒内未启动成功。'
         }
 
-        $logLines.Add("[2/2] agy守护 已启动 (PID: $($startedProc.Id))。")
-        $logLines.Add('可在托盘图标右键「设置」中调整电池守护、延迟与合盖断电保护。')
+        $logLines.Add("[2/2] LidGuard 已启动 (PID: $($startedProc.Id))。")
+        $logLines.Add('可在托盘图标右键「设置」中配置守护进程、电池守护、延迟与合盖断电保护。')
         $exitCode = 0
     }
 } catch {

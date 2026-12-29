@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     internal sealed class PowerProfileController
     {

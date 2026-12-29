@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -6,7 +7,7 @@ using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace AntigravityLidGuard
+namespace LidGuard
 {
     internal sealed class GuardTrayContext : ApplicationContext
     {
@@ -27,7 +28,7 @@ namespace AntigravityLidGuard
         private bool _dcKeepAwakeApplied;
         private Guid? _appliedSchemeGuid;
         private bool _lastAc;
-        private bool _lastAgy;
+        private List<string> _lastMatchedTargets = new List<string>();
         private Icon _activeIcon;
         private Icon _idleIcon;
 
@@ -40,8 +41,8 @@ namespace AntigravityLidGuard
             _unplugPolicy = new UnplugWhileClosedPolicy(_lastAc);
             _onceBatteryTracker = new OnceBatteryTracker();
 
-            _activeIcon = CreateCircleIcon(Color.FromArgb(34, 197, 94));
-            _idleIcon = CreateCircleIcon(Color.FromArgb(148, 163, 184));
+            _activeIcon = TrayIconFactory.CreateStatusDotIcon(true);
+            _idleIcon = TrayIconFactory.CreateStatusDotIcon(false);
 
             _statusItem = new ToolStripMenuItem("初始化中...") { Enabled = false };
 
@@ -73,7 +74,7 @@ namespace AntigravityLidGuard
             _trayIcon = new NotifyIcon
             {
                 Icon = _idleIcon,
-                Text = "agy守护",
+                Text = "LidGuard",
                 ContextMenuStrip = menu,
                 Visible = true
             };
@@ -98,7 +99,9 @@ namespace AntigravityLidGuard
             _unplugTickTimer.Tick += (s, e) => EvaluateUnplugProtection();
 
             Logger.Info(string.Format(
-                "AntigravityLidGuard started. BatteryMode={0}, AgyExitDelay={1}({2}s), Unplug={3}, UnplugDelay={4}({5}s)",
+                "LidGuard started (icon={0}px). EnabledTargets=[{1}], BatteryMode={2}, ExitDelay={3}({4}s), Unplug={5}, UnplugDelay={6}({7}s)",
+                TrayIconFactory.GetNativeSmallIconSize(),
+                FormatEnabledTargets(_config.Targets),
                 _config.BatteryMode,
                 _config.AgyExitDelayEnabled, _config.AgyExitDelaySeconds,
                 _config.UnplugAction,
@@ -123,6 +126,7 @@ namespace AntigravityLidGuard
 
                 if (result != DialogResult.OK) return;
 
+                _config.Targets = dlg.SelectedTargets;
                 _config.BatteryMode = dlg.SelectedBatteryMode;
                 _config.AgyExitDelayEnabled = dlg.AgyExitDelayEnabled;
                 _config.UnplugDelayEnabled = dlg.UnplugDelayEnabled;
@@ -145,7 +149,8 @@ namespace AntigravityLidGuard
                 }
 
                 Logger.Info(string.Format(
-                    "Settings updated: BatteryMode={0}, AgyExitDelay={1}, Unplug={2}, UnplugDelay={3}",
+                    "Settings updated: EnabledTargets=[{0}], BatteryMode={1}, ExitDelay={2}, Unplug={3}, UnplugDelay={4}",
+                    FormatEnabledTargets(_config.Targets),
                     _config.BatteryMode, _config.AgyExitDelayEnabled, _config.UnplugAction, _config.UnplugDelayEnabled));
 
                 ReconcileState();
@@ -160,7 +165,7 @@ namespace AntigravityLidGuard
             if (_stateMachine.IsKeepAwakeActive)
             {
                 bool locked = NativeMethods.LockWorkStation();
-                Logger.Info("Lid closed while KeepAwake active -> LockWorkStation() called (ok=" + locked + ")");
+                Logger.Info("Lid closed while guard active -> LockWorkStation() called (ok=" + locked + ")");
             }
             else
             {
@@ -207,24 +212,26 @@ namespace AntigravityLidGuard
         private void ReconcileState()
         {
             bool isAc = PowerProfileController.IsOnAcPower();
-            bool isAgy = PowerProfileController.IsAntigravityRunning();
+            List<string> matchedTargets = ProcessMonitor.FindRunningTargets(_config.Targets);
+            bool anyTargetRunning = matchedTargets.Count > 0;
+
             bool shouldKeepAwake = _stateMachine.Evaluate(
                 isAc,
-                isAgy,
+                anyTargetRunning,
                 _config.BatteryMode,
                 _config.AgyExitDelayEnabled,
                 TimeSpan.FromSeconds(_config.AgyExitDelaySeconds),
                 DateTime.UtcNow);
 
             _lastAc = isAc;
-            _lastAgy = isAgy;
+            _lastMatchedTargets = matchedTargets;
 
             Guid activeScheme;
             string schemeErr;
             bool hasScheme = _powerController.TryGetActiveSchemeGuid(out activeScheme, out schemeErr);
             bool schemeChanged = hasScheme && _appliedSchemeGuid.HasValue && _appliedSchemeGuid.Value != activeScheme;
 
-            // AC power settings: applied when keep-awake is active on AC, restored otherwise.
+            // AC power settings: applied when guard is active on AC, restored otherwise.
             bool needAcKeepAwake = shouldKeepAwake && isAc;
             if (!_acKeepAwakeApplied.HasValue || _acKeepAwakeApplied.Value != needAcKeepAwake || (needAcKeepAwake && schemeChanged))
             {
@@ -234,8 +241,8 @@ namespace AntigravityLidGuard
                 {
                     _acKeepAwakeApplied = needAcKeepAwake;
                     if (hasScheme) _appliedSchemeGuid = activeScheme;
-                    Logger.Info(string.Format("AC mode -> {0} (AC={1}, Antigravity={2}) | {3}",
-                        needAcKeepAwake ? "KEEP_AWAKE" : "NORMAL", isAc, isAgy, targetAc));
+                    Logger.Info(string.Format("AC mode -> {0} (AC={1}, Active=[{2}]) | {3}",
+                        needAcKeepAwake ? "GUARD" : "NORMAL", isAc, string.Join(", ", matchedTargets.ToArray()), targetAc));
                 }
                 else
                 {
@@ -243,7 +250,7 @@ namespace AntigravityLidGuard
                 }
             }
 
-            // DC (battery) settings: modified ONLY when battery keep-awake mode is enabled, and restored immediately when disabled.
+            // DC (battery) settings: modified only when battery guard mode is enabled, restored immediately when disabled.
             bool needDcKeepAwake = shouldKeepAwake && (_config.BatteryMode != BatteryKeepAwakeMode.Off);
             if (_dcKeepAwakeApplied != needDcKeepAwake || (needDcKeepAwake && schemeChanged))
             {
@@ -253,8 +260,8 @@ namespace AntigravityLidGuard
                 {
                     _dcKeepAwakeApplied = needDcKeepAwake;
                     if (hasScheme) _appliedSchemeGuid = activeScheme;
-                    Logger.Info(string.Format("DC mode -> {0} (BatteryMode={1}, Antigravity={2}) | {3}",
-                        needDcKeepAwake ? "KEEP_AWAKE" : "NORMAL", _config.BatteryMode, isAgy, targetDc));
+                    Logger.Info(string.Format("DC mode -> {0} (BatteryMode={1}, Active=[{2}]) | {3}",
+                        needDcKeepAwake ? "GUARD" : "NORMAL", _config.BatteryMode, string.Join(", ", matchedTargets.ToArray()), targetDc));
                 }
                 else
                 {
@@ -264,8 +271,7 @@ namespace AntigravityLidGuard
 
             EvaluateUnplugProtection();
 
-            // Hold wake lock while KeepAwake is active OR while unplug-while-closed countdown is running
-            // so Windows Modern Standby does not freeze the countdown timer before Hibernate fires.
+            // Hold wake lock while guard is active OR while unplug-while-closed countdown is running.
             bool holdWakeLock = shouldKeepAwake || _unplugPolicy.IsArmed;
             PowerProfileController.SetSystemKeepAwake(holdWakeLock);
 
@@ -315,7 +321,7 @@ namespace AntigravityLidGuard
         {
             bool active = _stateMachine.IsKeepAwakeActive;
             string powerText = _lastAc ? "插电" : "电池";
-            string agyText = _lastAgy ? "运行中" : "未运行";
+            string targetText = FormatMatchedSummary(_lastMatchedTargets);
             string lidText = _eventWindow.LastLidState.HasValue
                 ? (_eventWindow.LastLidState.Value == 1 ? "开盖" : "合盖")
                 : "未知";
@@ -330,11 +336,32 @@ namespace AntigravityLidGuard
                 modeText = "电池守护中";
             }
 
-            _statusItem.Text = string.Format("状态: {0} | {1} | AGY:{2} | {3}",
-                modeText, powerText, agyText, lidText);
+            _statusItem.Text = string.Format("状态: {0} | {1} | {2} | {3}",
+                modeText, powerText, targetText, lidText);
 
             _trayIcon.Icon = active ? _activeIcon : _idleIcon;
-            _trayIcon.Text = "agy守护";
+            _trayIcon.Text = "LidGuard";
+        }
+
+        private static string FormatMatchedSummary(List<string> matched)
+        {
+            if (matched == null || matched.Count == 0) return "目标未运行";
+            if (matched.Count == 1) return matched[0];
+            if (matched.Count == 2) return matched[0] + " + " + matched[1];
+            return string.Format("{0} 等{1}项", matched[0], matched.Count);
+        }
+
+        private static string FormatEnabledTargets(List<WatchTarget> targets)
+        {
+            List<string> names = new List<string>();
+            if (targets != null)
+            {
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (targets[i].Enabled) names.Add(targets[i].DisplayName);
+                }
+            }
+            return string.Join(", ", names.ToArray());
         }
 
         private void OnToggleAutostart(object sender, EventArgs e)
@@ -349,7 +376,7 @@ namespace AntigravityLidGuard
             catch (Exception ex)
             {
                 Logger.Error("Toggle autostart failed: " + ex.Message);
-                MessageBox.Show("设置开机自启失败: " + ex.Message, "agy守护", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("设置开机自启失败: " + ex.Message, "LidGuard", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -418,31 +445,6 @@ namespace AntigravityLidGuard
             catch (Exception ex)
             {
                 Logger.Error("RestoreNormalOnShutdown exception: " + ex.Message);
-            }
-        }
-
-        private static Icon CreateCircleIcon(Color fill)
-        {
-            using (Bitmap bmp = new Bitmap(16, 16))
-            using (Graphics g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.Clear(Color.Transparent);
-                using (SolidBrush outer = new SolidBrush(Color.FromArgb(30, 41, 59)))
-                using (SolidBrush inner = new SolidBrush(fill))
-                {
-                    g.FillEllipse(outer, 1, 1, 14, 14);
-                    g.FillEllipse(inner, 3, 3, 10, 10);
-                }
-                IntPtr hIcon = bmp.GetHicon();
-                try
-                {
-                    return (Icon)Icon.FromHandle(hIcon).Clone();
-                }
-                finally
-                {
-                    NativeMethods.DestroyIcon(hIcon);
-                }
             }
         }
 
